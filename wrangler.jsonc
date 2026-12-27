@@ -6,7 +6,7 @@
   "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "vars": {
-    "GOOGLE_CLIENT_ID": "DAN_CLIENT_ID_VAO_DAY",
+    "GOOGLE_CLIENT_ID": "837791871834-g6jlhvop0bhfjedtsuhs9e2sm3vkj4he.apps.googleusercontent.com",
     "SHEET_URL": "https://script.google.com/macros/s/AKfycbyUmV3WtUvPmNeRbY_JFqU2K2kXwL1AZYv7gI1a2oMIVC43gXwmEaR93uUqpmWaBCwf/exec"
   }
 }
