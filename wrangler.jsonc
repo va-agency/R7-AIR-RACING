@@ -1,5 +1,5 @@
 {
-  "name": "dua-may-bay",
+  "name": "r7-air-racing",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./public" },
