@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R7 – Đua máy bay</title>
+<style>
+/* Đổi 4 màu này theo key visual */
+:root{--bg:#06143a;--c1:#00d4ff;--c2:#ff7a1a;--tx:#fff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;text-align:center;padding:12px}
+h1{margin:8px;color:var(--c1)}
+button,input,select{font:inherit;font-size:18px;padding:12px 18px;border-radius:10px;border:2px solid var(--c1);margin:6px}
+button{background:var(--c2);color:#fff;font-weight:700;cursor:pointer}
+input{width:min(100%,360px)}
+#tap{width:72vmin;height:72vmin;border-radius:50%;font-size:36px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#tap:active{transform:scale(.95)}
+.boost{animation:b .5s}
+@keyframes b{50%{box-shadow:0 0 60px 30px var(--c1)}}
+#qr{display:inline-block;background:#fff;padding:12px;border-radius:8px}
+.lane{position:relative;height:6.2vh;border-bottom:1px dashed #fff4;text-align:left;border-right:8px solid var(--tx)}
+.plane{position:absolute;top:.5vh;transition:left 1s linear;white-space:nowrap;font-size:2.4vh}
+.plane i{font-style:normal;font-size:4vh;color:var(--c1)}
+.plane.boost{color:var(--c2)}
+#cd{position:fixed;inset:0;display:none;place-items:center;font-size:40vmin;font-weight:900;background:#000a;z-index:9}
+ol{display:inline-block;text-align:left;font-size:22px;line-height:1.7}
+</style>
+</head>
+<body>
+<h1>✈ Đua máy bay R7</h1>
+<main id="app">Đang tải…</main>
+<div id="cd"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://accounts.google.com/gsi/client"></script>
+<script type="module">
+const $=id=>document.getElementById(id), app=$("app");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+let offset=0; const now=()=>Date.now()+offset;
+const goalOf=d=>d*7;
+const q=new URLSearchParams(location.search);
+
+function countdown(start,done){
+  const t=setInterval(()=>{
+    const left=start-now();
+    $("cd").style.display=left>0?"grid":"none";
+    $("cd").textContent=Math.min(3,Math.ceil(left/1000));
+    if(left<=0){clearInterval(t);done();}
+  },50);
+}
+// kết nối tới phòng, tự nối lại khi rớt mạng
+let ws, closed=false;
+function connect(params,onMsg){
+  ws=new WebSocket(`${location.origin.replace("http","ws")}/ws?${new URLSearchParams(params)}`);
+  ws.onmessage=e=>{const m=JSON.parse(e.data); if(m.now) offset=m.now-Date.now(); onMsg(m);};
+  ws.onclose=e=>{
+    if(e.code===4004){app.textContent="Phòng không tồn tại.";return;}
+    if(!closed) setTimeout(()=>connect(params,onMsg),1500);
+  };
+}
+const send=o=>{if(ws.readyState===1) ws.send(JSON.stringify(o));};
+
+q.get("room")?guest(q.get("room").toUpperCase()):q.get("host")?lobby(q.get("host")):login();
+
+async function login(){
+  const {clientId}=await (await fetch("/api/config")).json();
+  app.innerHTML=`<p><label>Thời lượng <select id="d">${[10,20,30,40,50].map(n=>`<option value="${n}">${n} giây</option>`).join("")}</select></label></p><p>Đăng nhập Gmail để tạo phòng</p><div id="g" style="display:inline-block"></div>`;
+  google.accounts.id.initialize({client_id:clientId,callback:({credential})=>{
+    const duration=+$("d").value;
+    app.innerHTML=`<button id="mk">TẠO PHÒNG</button>`;
+    $("mk").onclick=async()=>{
+      $("mk").disabled=true;
+      const res=await fetch("/api/create",{method:"POST",body:JSON.stringify({token:credential,duration})});
+      if(!res.ok) return app.textContent="Không tạo được phòng, hãy tải lại trang.";
+      const {code,key}=await res.json();
+      localStorage.setItem("host"+code,key);
+      location.href="?host="+code;
+    };
+  }});
+  google.accounts.id.renderButton($("g"),{size:"large"});
+}
+
+function lobby(code){
+  const link=location.origin+"/?room="+code;
+  app.innerHTML=`<div id="info"><h2>Mã phòng: ${code}</h2><div id="qr"></div><p><a style="color:var(--c1)" href="${link}">${link}</a></p><button id="cp">Sao chép link</button><button id="go">BẮT ĐẦU CUỘC ĐUA</button></div><h3 id="count"></h3><div id="track"></div>`;
+  new QRCode($("qr"),{text:link,width:280,height:280});
+  $("cp").onclick=()=>navigator.clipboard.writeText(link);
+  $("go").onclick=()=>send({type:"start"});
+  let P={}, started=false;
+  const lanes=new Map();
+  const rank=()=>Object.entries(P).sort(([,a],[,b])=>(a.t||1e9)-(b.t||1e9)||b.s-a.s);
+  connect({room:code,key:localStorage.getItem("host"+code)||""},m=>{
+    if(m.type==="players"){
+      P=m.p;
+      if(!started) $("count").textContent=Object.keys(P).length+" phi công đã vào";
+    }
+    if(m.type==="room"&&m.r.state==="run"&&!started) race(m.r);
+  });
+  function race(r){
+    started=true; $("info").hidden=true;
+    const goal=goalOf(r.duration);
+    countdown(r.startAt,()=>{
+      const timer=setInterval(()=>{
+        const left=r.startAt+r.duration*1000-now();
+        $("count").textContent=`Còn ${Math.max(0,Math.ceil(left/1000))} giây, đang hiện 12 máy bay dẫn đầu`;
+        const top=rank().slice(0,12).map(([id,p],i)=>{
+          let l=lanes.get(id);
+          if(!l){
+            l=document.createElement("div"); l.className="lane";
+            l.innerHTML=`<span class="plane"><i>✈</i> ${esc(p.n)}</span>`;
+            lanes.set(id,l);
+          }
+          const e=l.firstChild, x=Math.min(1,p.s/goal);
+          e.style.left=`calc(${x*100}% - ${x*260}px)`;
+          if(p.b>(+e.dataset.b||0)){e.classList.add("boost"); setTimeout(()=>e.classList.remove("boost"),600);}
+          e.dataset.b=p.b;
+          if($("track").children[i]!==l) $("track").insertBefore(l,$("track").children[i]||null);
+          return l;
+        });
+        [...$("track").children].forEach(l=>{if(!top.includes(l)) l.remove();});
+        if(left<-3000){clearInterval(timer);closed=true;finish(goal);}
+      },300);
+    });
+  }
+  function finish(goal){
+    app.innerHTML=`<h2>🏆 Top 10 phi công</h2><ol>${rank().slice(0,10).map(([,p])=>
+      `<li>${esc(p.n)} (${p.t?(p.t/1000).toFixed(2)+" giây":Math.round(p.s/goal*100)+"% đường bay"})</li>`).join("")}</ol><br><button id="new">Tạo cuộc đua mới</button>`;
+    $("new").onclick=()=>location.href="/";
+  }
+}
+
+function guest(code){
+  let id=localStorage.getItem("r7"+code);
+  if(!id){id=crypto.randomUUID(); localStorage.setItem("r7"+code,id);}
+  let me, room, started=false, view="";
+  connect({room:code,id},m=>{
+    if(m.type!=="room") return;
+    room=m.r; me=me||m.me;
+    if(me){
+      if(view!=="wait") wait();
+      if(room.state==="run"&&!started){started=true;play(room);}
+    }else if(room.state!=="lobby") app.textContent="Cuộc đua đã bắt đầu. Hãy chờ phòng mới.";
+    else if(view!=="form") form();
+  });
+  function form(){
+    view="form";
+    app.innerHTML=`<p>Đặt tên máy bay: MÃ NV _ HỌ VÀ TÊN</p><input id="n" maxlength="60" placeholder="NV001 _ Nguyễn Văn An"><br><button id="j">Vào phòng</button><p id="err"></p>`;
+    $("j").onclick=()=>{
+      const n=$("n").value.normalize("NFC").trim().replace(/\s+/g," ");
+      if(!/^[A-Z0-9-]{2,15} ?_ ?\p{L}[\p{L}\p{M}]*( \p{L}[\p{L}\p{M}]*)+$/iu.test(n))
+        return $("err").textContent="Sai cú pháp. Ví dụ đúng: NV001 _ Nguyễn Văn An";
+      send({type:"join",n});
+    };
+  }
+  function wait(){
+    view="wait";
+    app.innerHTML=`<h2>${esc(me.n)}</h2><p id="st">Chờ chủ phòng bắt đầu…</p><button id="tap" disabled>BẤM!</button>`;
+  }
+  function play(r){
+    const goal=goalOf(r.duration), end=r.startAt+r.duration*1000, btn=$("tap");
+    let last=0, combo=0, dirty=false, running=false;
+    btn.onpointerdown=e=>{
+      e.preventDefault();
+      const t=now();
+      if(!running||me.t||t>end||t-last<50) return;
+      combo=t-last<400?combo+1:1; last=t; me.s++;
+      if(combo%10===0){
+        me.s+=5; me.b++; navigator.vibrate?.(150);
+        btn.classList.remove("boost"); void btn.offsetWidth; btn.classList.add("boost");
+        $("st").textContent="🚀 TĂNG TỐC!";
+      }else $("st").textContent=`Đường bay ${Math.min(100,Math.round(me.s/goal*100))}%`;
+      if(me.s>=goal){me.t=Math.round(t-r.startAt);$("st").textContent="🏁 Bạn đã về đích!";}
+      dirty=true;
+    };
+    countdown(r.startAt,()=>{
+      running=now()<end; btn.disabled=!running;
+      const iv=setInterval(()=>{
+        if(dirty){dirty=false;send({type:"tap",s:me.s,b:me.b,t:me.t});}
+        if(now()>end){clearInterval(iv);btn.disabled=true;$("st").textContent="Hết giờ! Xem kết quả trên màn hình lớn.";}
+      },1000);
+    });
+  }
+}
+</script>
+</body>
+</html>
