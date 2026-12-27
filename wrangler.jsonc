@@ -7,6 +7,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "vars": {
     "GOOGLE_CLIENT_ID": "DAN_CLIENT_ID_VAO_DAY",
-    "SHEET_URL": "DAN_URL_APPS_SCRIPT_VAO_DAY"
+    "SHEET_URL": "https://script.google.com/macros/s/AKfycbyUmV3WtUvPmNeRbY_JFqU2K2kXwL1AZYv7gI1a2oMIVC43gXwmEaR93uUqpmWaBCwf/exec"
   }
 }
